@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-r9R3AkOZJIaGxhzjg4be5Vo5tgiejtQ2dfkm5RzlXsE='; media-src blob:; connect-src https://api.github.com/repos/PrabhuArjun/shchsm-tools/releases; base-uri 'none'; form-action 'none'">
+<title>Транскрибатор ШЧСМ · Слушать по тексту</title>
+<style>
+*{box-sizing:border-box}
+:root{font:16px/1.5 system-ui,sans-serif;color:#232e2c;background:#f8f7f2;--ink:#175d52;--muted:#56645f;--line:#d8ded7}
+body{margin:0}header,main{max-width:1180px;margin:auto;padding:0 4vw}
+header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{padding-block:20px;border-bottom:1px solid var(--line)}
+strong{font-weight:650}small,aside,p{color:var(--muted)}small{font-size:14px}
+main{display:grid;grid-template-columns:minmax(275px,35%) 1fr;gap:4vw;padding-block:28px}
+section{min-width:0}aside{position:sticky;top:20px;align-self:start;min-width:0}
+h1{font:500 clamp(28px,3vw,40px)/1.15 Georgia,serif;letter-spacing:-.02em;margin:0 0 19px;color:#193d36}
+h2{font-size:18px;margin:24px 0 8px}p{margin:9px 0 16px;font-size:15px}
+button,input,select,.btn{font:inherit;border-radius:9px;border:1px solid #bfccc6;background:white;color:var(--ink);padding:9px 14px}
+button,.btn,select,summary{cursor:pointer}button:hover,.btn:hover{background:#eaf3ee}button:disabled{opacity:.54;cursor:default}
+a{color:var(--ink);text-underline-offset:3px}button:focus-visible,.btn:focus-within,input:focus-visible{outline:3px solid #d68c35;outline-offset:2px}
+.btn{display:inline-block;position:relative;overflow:hidden;vertical-align:middle;font-weight:600}
+.btn input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}
+.primary,.primary:hover{background:var(--ink);color:white}
+#media{width:100%;background:#162a27;border-radius:12px;max-height:32vh;margin-top:14px}
+#media.audio{height:54px;background:transparent}
+#name,#track{overflow-wrap:anywhere}
+#find{width:100%;margin:0 0 10px;padding:12px 16px;color:#193d36}
+.bar{position:sticky;top:0;background:#f8f7f2;padding:8px 0 12px;z-index:1}
+#list{border-top:1px solid var(--line)}
+.cue{display:grid;grid-template-columns:85px 1fr;border-bottom:1px solid var(--line);align-items:start}
+.cue button{border:0;background:transparent;text-align:left;padding:14px 8px}
+.cue .words{color:#202d29;font:19px/1.58 Georgia,serif;overflow-wrap:anywhere;white-space:pre-line}
+.cue .time{font-variant-numeric:tabular-nums;font-size:14px;padding-top:19px}
+.cue:hover{background:#f1efe6}.cue.live{box-shadow:inset 3px 0 var(--ink);background:#e2efe8}
+mark{background:#ffe4a8}#hint,#notice{color:#934715}
+details{margin:20px 0;border-top:1px solid var(--line);padding-top:16px}
+#check,#about{font-size:14px;padding:7px 11px}
+#about{background:none;border-color:transparent;text-decoration:underline;text-underline-offset:4px}
+dialog{padding:0;width:min(540px,94vw);max-height:92dvh;color:inherit;border:1px solid var(--line);border-radius:20px;background:#fffef9;box-shadow:0 18px 70px #122d2828}
+dialog::backdrop{background:#142e2a66}
+.sheet{padding:clamp(18px,4vw,32px);overflow-wrap:anywhere}
+.eyebrow{font-weight:650;color:var(--ink);font-size:13px;letter-spacing:.06em;text-transform:uppercase}
+dialog h2{font:500 clamp(26px,5vw,34px)/1.15 Georgia,serif;color:#193d36;margin:12px 0 6px}
+dialog ul{padding-left:21px;margin:20px 0}
+dialog li{margin:10px 0}
+dialog li::marker{color:var(--ink)}
+#privacy{font-size:14px;line-height:1.5;padding:14px 16px;border-radius:12px;color:#25483f;background:#e9f2ec}
+dialog footer{display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap;margin-top:22px}
+dialog a{text-decoration:none}
+dialog :focus-visible{outline:3px solid #d68c35;outline-offset:3px}
+@media(max-width:455px){dialog footer>*{width:100%;text-align:center}dialog li{font-size:15px}.sheet{padding:18px}}
+[hidden]{display:none!important}
+@media(max-width:740px){main{display:block;padding-top:18px}aside{position:static}header{padding-block:12px}h1{margin:16px 0 8px}.cue{grid-template-columns:78px 1fr}.cue .words{font-size:18px}.bar{padding-top:10px}}
+</style>
+<header><strong>Транскрибатор ШЧСМ <small>· T1.3.1</small></strong>
+<div class="row"><button id="about" aria-haspopup="dialog">Что нового</button>
+<button id="check" aria-haspopup="dialog" aria-live="polite">Проверить обновления</button></div></header>
+<dialog id="news" aria-labelledby="newsTitle" aria-describedby="versionInfo">
+<div class="sheet">
+<div class="eyebrow">Транскрибатор ШЧСМ</div>
+<h2 id="newsTitle">Что нового</h2>
+<small id="versionInfo"></small>
+<ul id="improvements"></ul>
+<p id="privacy"></p>
+<footer><button id="later" autofocus>Позже</button>
+<a id="link" class="btn primary" hidden target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Открыть выпуск на GitHub ↗</a></footer>
+</div></dialog>
+<main>
+<aside>
+<h1>Слушать по тексту</h1>
+<p>Выберите исходную запись. Нажмите на фразу, чтобы слушать с этого места, или на время, чтобы повторить только фрагмент.</p>
+<label class="btn primary">Выбрать запись<input id="file" type="file" accept="audio/*,video/*,.opus,.ogg,.m4a,.mp4,.wav,.flac,.webm"></label>
+<p id="track" aria-live="polite">Аудио или видео с вашего устройства</p>
+<video id="media" controls playsinline hidden></video>
+<div class="row" id="transport" hidden>
+<button id="back">−5 с</button><button id="play">Слушать</button>
+<select id="rate" aria-label="Скорость"><option value="0.75">0,75×</option><option value="1" selected>1×</option><option value="1.25">1,25×</option><option value="1.5">1,5×</option><option value="2">2×</option></select>
+</div>
+<p id="hint" role="status"></p>
+<details id="options"><summary>Расшифровка и закладки</summary>
+<p>Для старой лекции выберите её файл субтитров и соответствующую запись. Можно перетащить оба файла в окно.</p>
+<label class="btn">Открыть .srt<input type="file" id="srt" accept=".srt"></label>
+<p id="notice" role="status"></p>
+<h2>Закладки <span id="total">0</span></h2>
+<p>Отмечайте важные фразы звёздочкой. Перед закрытием сохраните подборку с таймкодами.</p>
+<button id="save" disabled>Сохранить подборку</button>
+</details>
+<small>Плеер работает с записью и текстом на устройстве. Проверка обновлений обращается к GitHub только по вашему запросу.</small>
+</aside>
+<section aria-label="Текст лекции">
+<strong id="name">Расшифровка</strong>
+<div class="bar">
+<input type="search" id="find" placeholder="Найти слово или фразу…" aria-label="Поиск по тексту">
+<div class="row"><small id="count" role="status"></small>
+<button id="follow" disabled>К звучащей фразе</button></div>
+</div>
+<div id="list"></div>
+</section>
+</main>
+<script id="data" type="application/octet-stream">__SRT_BASE64__</script>
+<script>
+'use strict';
+const el = id => document.getElementById(id);
+const media = el('media');
+const stamps = /^(\d{1,5}):([0-5]\d):([0-5]\d)[,.](\d{3})$/;
+function seconds(value) {
+  const m = stamps.exec(value);
+  return m ? +m[1]*3600 + +m[2]*60 + +m[3] + +m[4]/1000 : NaN;
+}
+function clock(sec) {
+  const parts = [Math.floor(sec/3600), Math.floor(sec/60)%60, Math.floor(sec)%60];
+  return parts.map(v => String(v).padStart(2,'0')).join(':');
+}
+function parseSrt(text) {
+  const rows = [];
+  let skipped = 0;
+  for (const block of text.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n').trim().split(/\n[ \t]*\n+/)) {
+    const lines = block.trim().split('\n');
+    if (/^\d+$/.test(lines[0].trim())) lines.shift();
+    const [start,end] = (lines.shift() || '').trim().split(/\s*-->\s*/);
+    const from = seconds(start), to = seconds((end || '').split(/\s+/)[0]);
+    const words = lines.join('\n').trim();
+    if (!(from >= 0 && to > from && words)) { skipped++; continue; }
+    rows.push({from,to,words});
+  }
+  if (!rows.length) throw Error('Не нашёл фраз с таймкодами. Выберите субтитры .srt в кодировке UTF-8.');
+  return {rows:rows.sort((a,b)=>a.from-b.from),skipped};
+}
+let rows = [], current = -1, stopAt = null, pending = null, loaded = false, url, dirty = false;
+let autoFollow = true;
+const bookmarks = new Set();
+const normalize = text => text.toLowerCase().replace(/ё/g,'е').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+function loadText(text, name) {
+  const parsed = parseSrt(text);
+  if (dirty && !confirm('Закладки этой лекции ещё не сохранены. Открыть другой текст?')) return false;
+  media.pause(); stopAt = null; current = -1; pending = null;
+  rows = parsed.rows; bookmarks.clear(); changed(false);
+  el('name').textContent = name;
+  el('find').value = '';
+  el('notice').textContent = parsed.skipped ? 'Пропущено повреждённых блоков: '+parsed.skipped : '';
+  el('options').open = parsed.skipped > 0;
+  const fragment = document.createDocumentFragment();
+  for (const [i,row] of rows.entries()) {
+    row.plain = normalize(row.words);
+    const item = document.createElement('div');
+    item.className = 'cue';
+    const time = document.createElement('button');
+    time.className = 'time'; time.textContent = clock(row.from);
+    time.title = 'Слушать фрагмент до '+clock(row.to);
+    time.onclick = () => seek(i,true);
+    const words = document.createElement('button');
+    words.className = 'words'; words.textContent = row.words;
+    words.onclick = () => seek(i,false);
+    const group = document.createElement('div');
+    const star = document.createElement('button');
+    star.textContent = '☆'; star.title = 'Закладка'; star.setAttribute('aria-pressed','false');
+    star.setAttribute('aria-label','Закладка '+time.textContent);
+    star.onclick = () => {
+      if (bookmarks.has(i)) bookmarks.delete(i); else bookmarks.add(i);
+      star.textContent = bookmarks.has(i) ? '★' : '☆';
+      star.setAttribute('aria-pressed',String(bookmarks.has(i)));
+      changed(bookmarks.size > 0);
+    };
+    group.append(time,document.createElement('br'),star);
+    item.append(group,words); row.item = item; fragment.append(item);
+  }
+  el('list').replaceChildren(fragment); filter(); sync(); checkDuration();
+  return true;
+}
+function changed(value) {
+  dirty = value; el('total').textContent = bookmarks.size;
+  el('save').disabled = !bookmarks.size;
+  el('options').querySelector('summary').textContent = 'Расшифровка и закладки'+(bookmarks.size ? ' · '+bookmarks.size : '');
+}
+el('save').onclick = () => {
+  const text = rows.filter((_,i)=>bookmarks.has(i)).map(r=>clock(r.from)+' – '+clock(r.to)+'\n'+r.words).join('\n\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['\uFEFF',text],{type:'text/plain;charset=utf-8'}));
+  a.download = el('name').textContent+' — закладки.txt'; a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),30000); dirty = false;
+};
+window.addEventListener('beforeunload', e=>{if(dirty){e.preventDefault();e.returnValue='';}});
+function filter() {
+  const q = normalize(el('find').value);
+  let count = 0;
+  // Search the continuous transcript so a phrase can straddle a subtitle boundary.
+  const whole = rows.map(r=>r.plain).join(' ');
+  let start = q ? whole.indexOf(q) : -1, pos = 0;
+  for (const r of rows) {
+    const end = pos + r.plain.length;
+    while (start !== -1 && start + q.length <= pos) start = whole.indexOf(q,start+1);
+    r.item.hidden = !!q && (start < 0 || start >= end);
+    if (!r.item.hidden) count++;
+    pos = end+1;
+  }
+  el('count').textContent = q ? 'Фраз найдено: '+count+' из '+rows.length : 'Фраз в записи: '+rows.length;
+  if (!rows.length) el('count').textContent = 'Откройте файл .srt';
+  autoFollow = !q;
+}
+el('find').oninput = filter;
+function showRow() {
+  if (current < 0 || rows[current].item.hidden) return;
+  const item = rows[current].item;
+  const rect = item.getBoundingClientRect();
+  if (rect.top < document.querySelector('.bar').getBoundingClientRect().bottom || rect.bottom > innerHeight)
+    item.scrollIntoView({block:'center'});
+}
+function sync() {
+  let lo = 0, hi = rows.length;
+  while (lo < hi) {
+    const mid = (lo+hi)>>1;
+    if (rows[mid].from <= media.currentTime) lo = mid+1; else hi = mid;
+  }
+  const i = loaded && lo && media.currentTime < rows[lo-1].to ? lo-1 : -1;
+  if (i !== current) {
+    if (current >= 0) rows[current].item.classList.remove('live');
+    current = i;
+    if (i >= 0) {
+      rows[i].item.classList.add('live');
+      if (autoFollow && !media.paused) showRow();
+    }
+  }
+  el('follow').disabled = !loaded || !rows.length;
+}
+el('follow').onclick = () => {el('find').value='';filter();showRow();};
+for (const event of ['wheel','touchmove']) window.addEventListener(event,()=>{autoFollow=false;},{passive:true});
+function checkDuration() {
+  if (!loaded) return;
+  el('hint').textContent = rows.length && rows[rows.length-1].to > media.duration+2 ?
+    'Текст длиннее записи. Проверьте, что выбрана та же лекция.' : '';
+}
+function play() {
+  media.play().catch(e=>{if(e.name!=='AbortError') el('hint').textContent='Нажмите «Слушать» или выберите поддерживаемую запись.';});
+}
+function seek(i,only) {
+  if (!loaded) {
+    pending = [i,only]; el('hint').textContent='Выберите запись, чтобы услышать эту фразу.';
+    el('file').click(); return;
+  }
+  const row = rows[i];
+  if (row.from >= media.duration) {media.pause();el('hint').textContent='Эта фраза за пределами записи. Выберите соответствующий файл.';return;}
+  stopAt = only ? row.to : null;
+  media.currentTime=row.from; sync(); play();
+}
+function stopSegment() {
+  if (stopAt !== null && media.currentTime >= stopAt) {
+    media.pause(); stopAt=null;
+  }
+}
+function frame() {
+  stopSegment();
+  if (!media.paused) requestAnimationFrame(frame);
+}
+media.onplay=()=>{el('play').textContent='Пауза';requestAnimationFrame(frame);};
+media.onpause=()=>{el('play').textContent='Слушать';};
+media.ontimeupdate=()=>{stopSegment();sync();};
+media.onended=()=>{stopAt=null;};
+el('back').onclick=()=>{stopAt=null;media.currentTime=Math.max(0,media.currentTime-5);};
+el('play').onclick=()=>{if(media.paused)play();else media.pause();};
+el('rate').onchange=()=>{media.playbackRate=+el('rate').value;};
+media.onloadedmetadata=()=>{
+  loaded=true;media.classList.toggle('audio',!media.videoWidth);
+  media.playbackRate=+el('rate').value;el('transport').hidden=false;checkDuration();sync();
+  if (pending) {const target=pending;pending=null;seek(...target);}
+};
+media.onerror=()=>{
+  loaded=false;pending=null;el('transport').hidden=true;sync();
+  el('hint').textContent='Браузер не смог открыть запись. Выберите MP3, WAV или совместимое видео MP4.';
+};
+async function openFiles(files) {
+  const subtitle=files.find(f=>/\.srt$/i.test(f.name));
+  const recording=files.find(f=>!/\.(srt|txt|html?)$/i.test(f.name));
+  if (subtitle) {
+    try {
+      if (subtitle.size > 12*1024*1024) throw Error('Файл субтитров больше 12 МБ.');
+      if (!loadText(await subtitle.text(),subtitle.name)) return;
+    } catch (error) {el('options').open=true;el('notice').textContent=error.message;return;}
+  }
+  if (recording) {
+    media.pause();loaded=false;stopAt=null;
+    if(url) URL.revokeObjectURL(url);
+    url=URL.createObjectURL(recording);media.src=url;media.hidden=false;
+    el('track').textContent=recording.name;el('hint').textContent='';sync();
+  }
+}
+for (const id of ['file','srt']) el(id).onchange=e=>{openFiles([...e.target.files]);e.target.value='';};
+window.ondragover=e=>e.preventDefault();
+window.ondrop=e=>{e.preventDefault();openFiles([...e.dataTransfer.files]);};
+const playerVersion='1.3.1';
+const changeText=new Map([
+  ['search','Найдите цитату в тексте и нажмите на фразу, чтобы услышать её в записи.'],
+  ['listen','Нажмите на время, чтобы послушать один отрывок. Во время воспроизведения текст подсвечивается.'],
+  ['bookmarks','Отмечайте цитаты звёздочкой и сохраняйте их с таймкодами.'],
+  ['subtitles','Откройте старые субтитры .srt вместе с записью без повторной расшифровки.'],
+  ['preview','Перед установкой можно прочитать об изменениях и отложить обновление.'],
+  ['files','Установщик сверяет модель распознавания на Mac и Windows. На Windows он также проверяет конвертер аудио.'],
+  ['media','Во время обработки конвертеру запрещено открывать интернет-ссылки.'],
+  ['player','Улучшили работу плеера с записями и субтитрами.'],
+  ['stability','Исправили ошибки при обработке записей.'],
+  ['glossary','Обновили словарь имён и терминов ШЧСМ.']
+]);
+// The feed selects predefined local copy. No remote Markdown, URLs or instructions in the dialog.
+function changeIDs(release){
+  const body=release.body;
+  if(typeof body!=='string' || body.length>32000) return [];
+  const match=/^<!-- shchsm-changes: ([a-z]+(?:,[a-z]+){0,7}) -->\r?$/m.exec(body);
+  return match?[...new Set(match[1].split(','))].filter(id=>changeText.has(id)):[];
+}
+let pendingUpdate=null;
+function showNews(update){
+  const dialog=el('news'), link=el('link');
+  const ids=update?update.ids:['preview','files','media','search','bookmarks','subtitles'];
+  el('newsTitle').textContent=update?'Что нового в T'+update.version:'Что нового в T'+playerVersion;
+  el('versionInfo').textContent=update?'Версия плеера T'+playerVersion+'   →   T'+update.version:'Возможности этой версии для Mac и Windows';
+  const lines=ids.length?ids.map(id=>changeText.get(id)):['Описание изменений доступно на странице выпуска. Ознакомьтесь с ним перед скачиванием.'];
+  el('improvements').replaceChildren(...lines.map(text=>{
+    const li=document.createElement('li');li.textContent=text;return li;
+  }));
+  el('privacy').textContent=update
+    ?'Откроется страница проекта на GitHub. Скачивание и установка потребуют отдельных действий. Плеер не проверяет подпись архива.'
+    :'Плеер не отправляет запись или текст. Если Рабочий стол синхронизируется с облаком, проверьте настройки этой папки.';
+  el('later').textContent=update?'Позже':'Закрыть';
+  link.hidden=!update;
+  link.removeAttribute('href');
+  if(update) link.href='https://github.com/PrabhuArjun/shchsm-tools/releases/tag/t'+update.version;
+  dialog.showModal();
+  dialog.scrollTop=0;
+}
+el('later').onclick=()=>el('news').close();
+el('about').onclick=()=>showNews(pendingUpdate);
+el('check').onclick=async()=>{
+  if(pendingUpdate){showNews(pendingUpdate);return;}
+  const button=el('check');
+  button.disabled=true;button.textContent='Проверяю…';
+  const abort=new AbortController(), timer=setTimeout(()=>abort.abort(),10000);
+  try {
+    const res=await fetch('https://api.github.com/repos/PrabhuArjun/shchsm-tools/releases?per_page=100',
+      {signal:abort.signal,credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',cache:'no-store'});
+    if(!res.ok) throw Error();
+    const versions=(await res.json()).filter(r=>r?.draft===false && r.prerelease===false
+      && typeof r.tag_name==='string' && /^t(?:0|[1-9]\d{0,5})(?:\.(?:0|[1-9]\d{0,5})){2}$/.test(r.tag_name)
+      && Array.isArray(r.assets) && r.assets.some(a=>a?.name==='transcribator-shchsm.zip'
+        && a.state==='uploaded' && Number.isSafeInteger(a.size) && a.size>0))
+      .map(r=>({version:r.tag_name.slice(1),ids:changeIDs(r)}));
+    const compare=(a,b)=>{const x=a.split('.'),y=b.split('.');return x[0]-y[0]||x[1]-y[1]||x[2]-y[2];};
+    const latest=versions.sort((a,b)=>compare(a.version,b.version)).pop();
+    if(!latest || compare(latest.version,playerVersion)<0) throw Error();
+    if(compare(latest.version,playerVersion)>0){
+      pendingUpdate=latest;button.textContent='Обновить до T'+latest.version;
+      if(!el('news').open) showNews(pendingUpdate);
+    } else button.textContent='У вас последняя версия';
+  }catch{button.textContent='Повторить проверку';}
+  finally{clearTimeout(timer);button.disabled=false;}
+};
+const embedded=el('data').textContent.trim();
+if(embedded.startsWith('__')){el('options').open=true;filter();}
+else {
+  try {
+    const bytes=Uint8Array.from(atob(embedded),c=>c.charCodeAt(0));
+    loadText(new TextDecoder().decode(bytes),decodeURIComponent(location.pathname.split('/').pop()).replace(/\.html$/i,''));
+  } catch {el('options').open=true;el('notice').textContent='Откройте файл .srt вручную.';}
+}
+</script>
+</html>

@@ -14,10 +14,11 @@ env=os.environ.copy();env.pop('PSMODULEPATH',None);env['SHCHSM_AUTOMATED']='1'
 # Exclude runner-preinstalled ffmpeg so the shipped installer downloads its own.
 system=pathlib.Path(env['SYSTEMROOT']);env['PATH']=';'.join(str(x) for x in [system/'System32',system,system/'System32/WindowsPowerShell/v1.0'])
 checks=[]
-def run(bat,args=(),extra=None,tag='run',ok=True):
+def run(bat,args=(),extra=None,tag='run',ok=True,consent=True):
  e=env.copy();e.update(extra or {})
  command='call "'+str(bat)+'" '+ ' '.join('"'+str(x)+'"' for x in args)
- p=subprocess.run('cmd.exe /d /s /c "'+command+'"',env=e,capture_output=True,timeout=1200)
+ answer=b'INSTALL T1.3.1\r\n' if consent and bat.name=='1-Install.bat' else b'\r\n'
+ p=subprocess.run('cmd.exe /d /s /c "'+command+'"',env=e,input=answer,capture_output=True,timeout=1200)
  (out/(tag+'.log')).write_bytes(p.stdout+b'\nSTDERR\n'+p.stderr)
  if ok and p.returncode!=0:raise AssertionError((tag,p.returncode,p.stdout[-3000:].decode('utf8',errors='replace')))
  if not ok and p.returncode==0:raise AssertionError(tag+' incorrectly succeeded')
@@ -28,6 +29,11 @@ for script in win.glob('*.ps1'):
  code="[void][scriptblock]::Create([IO.File]::ReadAllText($env:TSH_PARSE_SOURCE))"
  parse_env=env.copy();parse_env['TSH_PARSE_SOURCE']=str(script)
  subprocess.run(['powershell.exe','-NoProfile','-EncodedCommand',base64.b64encode(code.encode('utf-16-le')).decode()],env=parse_env,check=True)
+# No consent must mean no writes or downloads.
+cancelled=out/'cancelled'
+assert run(win/'1-Install.bat',extra={'SHCHSM_TEST_ROOT':str(cancelled)},tag='declined',ok=False,consent=False).returncode==2
+assert not cancelled.exists()
+checks.append('decline before writes')
 # New runner profile: actual dependencies, model, native Desktop and launcher.
 run(win/'1-Install.bat',tag='install')
 root=pathlib.Path(env['USERPROFILE'])/'.transcriber-shchsm'
@@ -74,14 +80,30 @@ checks+=['engine failure returns nonzero; existing results preserved']
 # Wrong expected hash must fail before engine extraction or model download.
 original=(win/'Install.ps1').read_bytes()
 patched=original.decode('utf-8-sig').replace('b1514ebc099765e39fa37eb780b92a140a94c86bb0b3b3d98226b38825979732','0'*64)
-assert patched.encode('utf8') != original
+assert '0'*64 in patched
 negative=out/'negative-install';(negative/'bin').mkdir(parents=True)
-shutil.copy2(root/'bin/ffmpeg.exe',negative/'bin/ffmpeg.exe')
+for name in ('ffmpeg.exe','ffprobe.exe'):shutil.copy2(root/'bin'/name,negative/'bin'/name)
 try:
- (win/'Install.ps1').write_text(patched,encoding='utf8')
- run(win/'1-Install.bat',extra={'SHCHSM_TEST_ROOT':str(negative)},tag='bad-engine-hash',ok=False)
+ (win/'Install.ps1').write_text(patched,encoding='utf-8-sig')
+ assert b'ENGINE_SHA256_MISMATCH' in run(win/'1-Install.bat',extra={'SHCHSM_TEST_ROOT':str(negative)},tag='bad-engine-hash',ok=False).stdout
 finally: (win/'Install.ps1').write_bytes(original)
 assert not (negative/'bin/whisper-cli.exe').exists()
 checks+=['wrong engine checksum fails before installation']
+badff=out/'badff'
+patched=original.decode('utf-8-sig').replace('b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd','0'*64)
+assert '0'*64 in patched
+try:
+ (win/'Install.ps1').write_text(patched,encoding='utf-8-sig')
+ assert b'FFMPEG_SHA256_MISMATCH' in run(win/'1-Install.bat',extra={'SHCHSM_TEST_ROOT':str(badff)},tag='bad-ffmpeg',ok=False).stdout
+finally: (win/'Install.ps1').write_bytes(original)
+assert not list((badff/'bin').iterdir())
+checks.append('wrong converter checksum stops before extraction')
+extra=root/'bin/unexpected-test.dll'
+assert not extra.exists()
+try:
+ extra.write_bytes(b'benign test data')
+ assert b'UNEXPECTED_LIBRARY' in run(base/'ТРАНСКРИБИРОВАТЬ.bat',[special],tag='extra-library',ok=False).stdout
+finally: extra.unlink()
+checks.append('unknown library stops processing')
 (out/'RESULT.json').write_text(json.dumps({'status':'PASS','sha256':digest,'checks':checks,'platform':'GitHub Actions windows-2022 x64','limits':['not a physical user PC','Microsoft runtime preinstalled by runner; missing-runtime recovery not physically tested']},ensure_ascii=False,indent=2))
 print(json.dumps({'status':'PASS','sha256':digest,'checks':checks}))
