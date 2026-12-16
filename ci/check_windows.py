@@ -1,12 +1,10 @@
 import os, pathlib, subprocess, zipfile, hashlib, json, re, shutil, base64
 
 repo=pathlib.Path(__file__).resolve().parents[1]
-source=repo/'distributions/t1.2.1/Transcribator-SHCHSM'
+from build_transcriber import package
 out=repo/'windows-evidence';out.mkdir(exist_ok=True)
 archive=out/'transcribator-shchsm.zip'
-with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as z:
- for p in source.rglob('*'):
-  if p.is_file():z.write(p,'Transcribator-SHCHSM/'+p.relative_to(source).as_posix())
+package(archive)
 digest=hashlib.sha256(archive.read_bytes()).hexdigest()
 (out/'SHA256SUMS').write_text(digest+'  transcribator-shchsm.zip\n')
 expanded=out/'Проверка установки с пробелами'
@@ -36,12 +34,25 @@ root=pathlib.Path(env['USERPROFILE'])/'.transcriber-shchsm'
 desktop=subprocess.check_output(['powershell.exe','-NoProfile','-Command',"[Console]::OutputEncoding=[Text.UTF8Encoding]::new(); [Environment]::GetFolderPath('Desktop')"]).decode('utf-8-sig').strip()
 base=pathlib.Path(desktop)/'Транскрибатор ШЧСМ'
 assert (base/'ТРАНСКРИБИРОВАТЬ.bat').exists()
+glossary = root/'glossary.txt'
+with glossary.open('ab') as stream:
+ stream.write(b'\n# personal glossary test\n')
+expected = glossary.read_bytes()
+run(win/'1-Install.bat',tag='upgrade')
+assert glossary.read_bytes() == expected
+checks.append('personal glossary preserved on reinstall')
 special=out/'install-check-ru-special & !.wav';shutil.copy2(repo/'ci/install-check-ru.wav',special)
 run(base/'ТРАНСКРИБИРОВАТЬ.bat',[special],tag='transcribe-russian')
 texts=list((base/'Готовые тексты').glob('install-check-ru*.txt'));assert texts
 text=texts[0].read_text(encoding='utf-8-sig').lower()
 for keyword in ['провер','запись','текст','учител','служени']:assert keyword in text,(keyword,text)
 shutil.copy2(texts[0],out/'result-ru.txt')
+def check_player(txt):
+ html = txt.with_suffix('.html').read_text(encoding='utf8')
+ data = re.search(r'<script id="data" type="application/octet-stream">([^<]+)</script>',html)
+ assert data and base64.b64decode(data[1],validate=True) == txt.with_suffix('.srt').read_bytes()
+check_player(texts[0])
+checks.append('offline HTML contains exact SRT bytes')
 checks+=['fresh-profile install', 'native Desktop launcher', 'actual large-v3-turbo Russian transcription with & and ! filename']
 inbox=base/'Положите аудио сюда';shutil.copy2(repo/'ci/install-check-ru.wav',inbox/'install-check-ru-100% & !.wav')
 run(base/'ТРАНСКРИБИРОВАТЬ.bat',tag='transcribe-inbox-special')
