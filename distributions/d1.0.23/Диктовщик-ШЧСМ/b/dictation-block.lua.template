@@ -1,0 +1,240 @@
+-- ═══════════════ Диктовщик ШЧСМ (__KEYNAME__) — НАЧАЛО ═══════════════
+-- Локальный whisper.cpp диктовщик (голос никуда не уходит, без API-ключа).
+-- Namespaced do...end + уникальный глобаль-тап — НЕ сталкивается с чужим
+-- Hammerspoon-конфигом (напр. whisper-voice на F5). Установщик подставляет
+-- клавишу/питон под конкретную машину.
+-- ОТКАТ: удалить блок от «НАЧАЛО» до «КОНЕЦ» + перезагрузить Hammerspoon.
+do
+    local DT_B   = os.getenv("HOME") .. "/.dictation-tool/b"
+    -- Системный python (мик-разрешён в macOS TCC у существующей установки).
+    -- venv-python был бы другим бинарём → микрофон мог не выдаться (мина, ловилась
+    -- на живой установке 21.07). Deps — через PYTHONPATH на venv site-packages.
+    local DT_PY  = "__PYBIN__"
+    local DT_SP  = os.getenv("HOME") .. "/.dictation-tool/b/venv/lib/__PYVER__/site-packages"
+    local DT_PRIVATE = os.getenv("HOME") .. "/.dictation-tool/private/"
+    local dtBusy = false
+    local dtOrigin = nil
+    local DT_ENV = {
+        PATH = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin",
+        HOME = os.getenv("HOME"),
+        PYTHONPATH = DT_B .. ":" .. DT_SP, PYTHONNOUSERSITE="1", PYTHONDONTWRITEBYTECODE="1",
+    }
+    local dtRecordTask = nil
+    local dtRecordReminder = nil
+    local dtEscTap = nil
+    local dtErrBuf = ""
+    local dtLastToggle = 0
+    -- ⏳ «Распознаю» — РОВНО 3с, решение Арджуны 30.08, принято ЗНАЯ цену. Не «забыли
+    -- поправить»: v1.0.17 держала окно до готовности, v1.0.18 вернула таймер по его слову.
+    -- Цена названа ему прямо и подтверждена замером: 0.5с задержки Hammerspoon + 0.38с
+    -- старт python + ~2.1с whisper ⇒ на длинной фразе текст приходит ПОЗЖЕ 3-й секунды,
+    -- и человек видит пустой экран там, где ждёт результата. Кто соберётся «починить» —
+    -- сначала спросить Арджуну, а не менять молча: он выбрал «ничего не висит» осознанно.
+    --
+    -- 🎙 «Запись» тоже 3с, но по другой причине: она длится минутами, постоянное окно
+    -- закрыло бы диктуемый текст. Видимость состояния держит мигающее напоминание раз
+    -- в 30с (ниже) — оно и есть ответ на «не видно, что пишет».
+    local dtSndStart = hs.sound.getByName("Tink")    -- «слышу, пишу»
+    local dtSndStop  = hs.sound.getByName("Bottle")  -- «стоп, распознаю»
+    local function dtIsRecording()
+        return dtRecordTask ~= nil and dtRecordTask:isRunning()
+    end
+    local dtLogWrite
+    local memoryHistory = {}
+    local function dtPaste(text)
+        if not text or text == "" or hs.eventtap.isSecureInputEnabled() then
+            hs.alert.show("Вставка заблокирована. Проверьте активное поле.", 2)
+            return false
+        end
+        hs.eventtap.keyStrokes(text)
+        return true
+    end
+    local function dtHistoryAdd(text)
+        table.insert(memoryHistory,text)
+        if #memoryHistory > 10 then table.remove(memoryHistory,1) end
+    end
+    local function dtPasteLast()
+        if #memoryHistory == 0 then hs.alert.show("История пуста",2); return end
+        dtPaste(memoryHistory[#memoryHistory])
+    end
+    local function clearRecording()
+        for _,suffix in ipairs({"",".part",".trim"}) do os.remove(DT_PRIVATE .. "dictation-audio.wav" .. suffix) end
+    end
+    local function dtCancel()
+        hs.alert.closeAll()
+        if dtEscTap then dtEscTap:stop(); dtEscTap = nil end
+        if dtRecordReminder then dtRecordReminder:stop(); dtRecordReminder = nil end
+        local flag=io.open(DT_PRIVATE .. "cancel","w")
+        if flag then flag:close() end
+        if dtRecordTask and dtRecordTask:isRunning() then dtRecordTask:terminate() end
+        clearRecording()
+        dtBusy=true
+        hs.timer.doAfter(2.5,function()
+            clearRecording()
+            if dtRecordTask and dtRecordTask:isRunning() then
+                hs.alert.show("Дождитесь завершения записи",2)
+            else dtRecordTask=nil end
+            dtBusy=false
+        end)
+        hs.alert.show("🚫 Запись отменена", 2)
+    end
+    local function dtStart()
+        -- Идемпотентность (находка Kauśála 31.08): повторный старт не должен
+        -- осиротить прежние тап/таймер/задачу. Осиротевший Esc-тап глотал бы
+        -- Esc СИСТЕМНО без пути снять его, кроме перезагрузки Hammerspoon.
+        if dtEscTap then dtEscTap:stop(); dtEscTap = nil end
+        if dtRecordReminder then dtRecordReminder:stop(); dtRecordReminder = nil end
+        if dtRecordTask then dtRecordTask:terminate(); dtRecordTask = nil end
+        os.remove(DT_PRIVATE .. "cancel")
+        clearRecording()
+        local app = hs.application.frontmostApplication()
+        dtOrigin = app and app:pid()
+        local t = hs.task.new(DT_PY,
+            function(c, o, e) dtLogWrite("record:" .. tostring(c), e) end,
+            {DT_B .. "/record.py"})
+        t:setEnvironment(DT_ENV); if not t:start() then hs.alert.show("Не удалось начать запись",2);return end; dtRecordTask = t
+
+        if dtSndStart then dtSndStart:play() end
+        -- Напоминание о длинной записи (решение Арджуны 30.08): основное окно
+        -- гаснет за 3с, но раз в 30с на 1с мелькает знак, что запись ИДЁТ, —
+        -- видно, что пишет, и не висит поверх читаемого текста.
+        dtRecordReminder = hs.timer.doEvery(30, function()
+            hs.alert.show("🎙 идёт запись... (__KEYNAME__ = стоп)", 1)
+        end)
+        dtEscTap = hs.eventtap.new({ hs.eventtap.event.types.keyDown }, function(e)
+            if e:getKeyCode() == 53 then hs.timer.doAfter(0, dtCancel); return true end
+            return false
+        end)
+        dtEscTap:start()
+        hs.alert.show("🎙 Запись (__KEYNAME__)... __KEYNAME__ = стоп · Esc = отмена", 3)
+    end
+    -- ЛОГ ДИАГНОСТИКИ. До 06.09 stderr инструмента приходил в колбэк и молча
+    -- терялся: после потери длинной диктовки разбирать было НЕЧЕГО — ни длины
+    -- записи, ни что отрезал фильтр, ни кода возврата. Пишем в файл; права 600 —
+    -- там фрагменты надиктованного, как и в истории. Держим последние 2000 строк.
+    dtLogWrite = function(code, err)
+        if code==0 or code=="record:0" then return end
+        local f=io.open(DT_PRIVATE .. "last-error.log","w")
+        if f then f:write(os.date("%Y-%m-%d %H:%M:%S"), " rc=", tostring(code));f:close() end
+    end
+    local function dtStop()
+        hs.alert.closeAll(); dtBusy=true
+        if dtEscTap then dtEscTap:stop(); dtEscTap = nil end
+        if dtRecordReminder then dtRecordReminder:stop(); dtRecordReminder = nil end
+        if dtRecordTask then dtRecordTask:terminate(); dtRecordTask = nil end
+        if dtSndStop then dtSndStop:play() end
+        hs.alert.show("⏳ Распознаю...", 3)
+        hs.timer.doAfter(0.5, function()
+            local out = ""
+            dtErrBuf = ""
+            local t = hs.task.new(DT_PY,
+                function(code, so, se)
+                    dtBusy=false
+                    dtLogWrite(code, dtErrBuf .. (se or ""))
+                    dtErrBuf = ""
+                    hs.alert.closeAll()
+                    local text = (out .. (so or "")):match("^%s*(.-)%s*$")
+                    if code == 0 and text and text ~= "" then
+                        dtHistoryAdd(text)
+                        local active = hs.application.frontmostApplication()
+                        if active and active:pid()==dtOrigin then
+                            if dtPaste(text) then hs.alert.show("Текст вставлен",2) end
+                        else hs.alert.show("Окно сменилось. Вернитесь и нажмите Shift+__KEYNAME__",3) end
+                    else
+                        -- ⛔ РАНЬШЕ ЗДЕСЬ БЫЛО ПУСТО. Любой отказ — нет речи, нет модели,
+                        --    нет движка, таймаут, сработал фильтр — выглядел ОДИНАКОВО:
+                        --    ничего не появилось и ничего не сказано. Человек не отличает
+                        --    «не расслышал» от «инструмент сломан» и перестаёт им пользоваться.
+                        --    Молчащий отказ хуже честной ошибки.
+                        local msg
+                        if code == 5 then
+                            msg = "🔇 Речи не слышно — скажите ещё раз, ближе к микрофону"
+                        elseif code == 7 then
+                            -- Движок зациклился: повторил одну фразу десятки раз.
+                            -- Запись СОХРАНЕНА — человек не теряет сказанное.
+                            msg = "🔁 Программа зациклилась и повторила одну фразу.\nЗапись сохранена: ~/.dictation-tool/несостоявшиеся-записи\nСкажите короче, по частям"
+                        elseif code == 6 then
+                            msg = "🚫 Распозналась служебная фраза (вставка программы).\nТекст и запись сохранены: ~/.dictation-tool/несостоявшиеся-записи\nСкажите иначе"
+                        elseif code == 3 then
+                            msg = "❌ Не найден движок или модель.\nЗапустите «УСТАНОВИТЬ.command» ещё раз"
+                        elseif code == 4 then
+                            msg = "⏱ Слишком долго — попробуйте фразу короче"
+                        elseif code == 1 or code == 2 then
+                            msg = "❌ Запись не получилась (микрофон занят?).\nПроверьте разрешения микрофона"
+                        else
+                            msg = "❌ Сбой распознавания (код " .. tostring(code) .. ").\nКнопка «Сообщить о проблеме» на Рабочем столе"
+                        end
+                        hs.alert.show(msg, 3)
+                    end
+                end,
+                function(tk, so, se) out = out .. (so or ""); dtErrBuf = dtErrBuf .. (se or ""); return true end,
+                {DT_B .. "/transcribe.py"})
+            t:setEnvironment(DT_ENV); if not t:start() then dtBusy=false end
+        end)
+    end
+    local function dtToggle()
+        local now = hs.timer.secondsSinceEpoch()
+        if now - dtLastToggle < 0.4 then return end
+        dtLastToggle = now
+        if dtBusy then hs.alert.show("Дождитесь завершения обработки",2); return end
+        if dtIsRecording() then dtStop() else dtStart() end
+    end
+    __TAPVAR__ = hs.eventtap.new({ hs.eventtap.event.types.keyDown }, function(event)
+        if event:getKeyCode() == __KEYCODE__ then
+            if event:getFlags().shift then hs.timer.doAfter(0, dtPasteLast); return true end
+            hs.timer.doAfter(0, dtToggle); return true
+        end
+        return false
+    end)
+    __TAPVAR__:start()
+    __TAPVAR__Watchdog = hs.timer.doEvery(2, function()
+        if __TAPVAR__ and not __TAPVAR__:isEnabled() then __TAPVAR__:start() end
+    end)
+    -- ⚠️ АВТОЗАПУСК. Без него после ПЕРВОЙ ЖЕ перезагрузки Мака клавиша диктовки мертва,
+    --    и нигде об этом не сказано — преданный решит, что инструмент сломался. Установщик
+    --    поднимает Hammerspoon разово; autoLaunch делает это постоянным.
+    if hs.autoLaunch and not hs.autoLaunch() then hs.autoLaunch(true) end
+
+    -- ── Уведомление о новой версии ──────────────────────────────────────────
+    -- Решение Арджуны 24.08: код на машине преданного САМ СЕБЯ НЕ ПЕРЕПИСЫВАЕТ.
+    -- Здесь только сообщение; скачивает и ставит человек, руками, как и в первый раз.
+    --
+    -- ⛔ Текст сообщения ЗАШИТ ЗДЕСЬ. Из сети приходит один номер версии, и он никогда
+    --    не показывается: подменённый ответ иначе написал бы человеку что угодно.
+    -- ⛔ Проверка НЕ в пути диктовки: сеть не должна добавлять задержку к речи.
+    --    Первый заход через 2 минуты после загрузки, дальше раз в сутки — а сам скрипт
+    --    ходит в сеть не чаще раза в неделю и молчит при любой ошибке.
+    local function dtCheckUpdate()
+        local script = DT_B .. "/check-update.sh"
+        if not hs.fs.attributes(script) then return end
+        local t = hs.task.new("/bin/bash", function(code, _, _)
+            if code == 10 then
+                hs.alert.show("🔔 Вышла новая версия Диктовщика ШЧСМ.\n" ..
+                              "Откройте «Проверить обновления» в папке\n«Диктовщик ШЧСМ».", 3)
+            end
+        end, {script})
+        t:setEnvironment(DT_ENV); t:start()
+    end
+    -- ⚖️ Разбор 30.08 отметил: показ длится 3с и приходит через 2 минуты после включения
+    --    Мака, когда человек часто ещё не за экраном; промахнулся — следующее напоминание
+    --    через сутки, потому что отметку check-update.sh ставит по факту ПОКАЗА, а не
+    --    прочтения. Предлагалось повторять, пока не увидел. Арджуна 30.08 решил
+    --    ОСТАВИТЬ КАК ЕСТЬ: назойливость дороже пропущенного уведомления.
+    --    Это осознанный выбор, а не недосмотр — не «чинить» молча, сначала спросить.
+    hs.timer.doAfter(120, dtCheckUpdate)
+    hs.timer.doEvery(24 * 3600, dtCheckUpdate)
+
+    -- 🔴 ОТПЕЧАТОК ЗАГРУЗКИ (30.08). Правка файла НЕ меняет поведение: Hammerspoon исполняет
+    --    то, что прочитал при старте. В тот день конфиг починили на диске и НЕ перезагрузили —
+    --    Арджуна полдня работал на промежуточном варианте, где окно записи висело поверх всей
+    --    диктовки. Гейт (шаг 16) при этом был честно зелёным: он сверяет ДИСК с шаблоном, а
+    --    беда жила в ПАМЯТИ процесса. Проверка отвечала не на тот вопрос.
+    --    Здесь процесс сам говорит, какую версию файла он читал. Шаг 16 сверяет это число
+    --    с текущим временем правки файла и краснеет на «диск новее памяти — нужен reload».
+    dictationShchsmLoadedMtime =
+        hs.fs.attributes(os.getenv("HOME") .. "/.hammerspoon/init.lua", "modification") or 0
+
+    hs.alert.show("✅ Диктовщик ШЧСМ на __KEYNAME__ готов", 3)
+    print("[dictation-shchsm] __KEYNAME__ loaded OK")
+end
+-- ═══════════════ Диктовщик ШЧСМ (__KEYNAME__) — КОНЕЦ ═══════════════
