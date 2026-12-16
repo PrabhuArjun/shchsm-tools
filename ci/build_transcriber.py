@@ -1,6 +1,7 @@
 """Build a byte-identical ZIP on macOS and the Windows acceptance runner."""
 from hashlib import sha256
 from base64 import b64encode
+import shutil, subprocess
 from pathlib import Path
 from unicodedata import normalize
 from zipfile import ZipFile, ZipInfo
@@ -28,6 +29,8 @@ def package(destination):
     script_hash = b64encode(sha256(script.encode()).digest()).decode()
     if player.count('<script>') != 1 or f"script-src 'sha256-{script_hash}';" not in player:
         raise ValueError('Player script hash does not match Content-Security-Policy')
+    if shutil.which('node'):
+        subprocess.run(['node','--check'],input=script.encode(),check=True)
     manifest = []
     with ZipFile(destination, 'w') as archive:
         for name in [*FILES, 'SOURCES.sha256']:

@@ -2,7 +2,7 @@
 <html lang="ru">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-VOitq1cGAzR2tI5VbUloYvnlVinbt8E7mQOzfMTHFDE='; media-src blob:; connect-src https://api.github.com/repos/PrabhuArjun/shchsm-tools/releases; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-nxB5xFiMGS78CCSCdU5ycBMAeTMvVjzQh1R7GZPxEok='; media-src blob:; connect-src https://api.github.com/repos/PrabhuArjun/shchsm-tools/releases; base-uri 'none'; form-action 'none'">
 <title>Транскрибатор ШЧСМ · Слушать по тексту</title>
 <style>
 *{box-sizing:border-box}
@@ -292,7 +292,8 @@ const changeText=new Map([
   ['listen','Нажмите на время, чтобы послушать один отрывок. Во время воспроизведения текст подсвечивается.'],
   ['bookmarks','Отмечайте цитаты звёздочкой и сохраняйте их с таймкодами.'],
   ['subtitles','Откройте старые субтитры .srt вместе с записью без повторной расшифровки.'],
-  ['signature','Перед предложением обновления плеер проверяет подпись проекта и контрольную сумму выпуска.'],\n  ['preview','Перед установкой можно прочитать об изменениях и отложить обновление.'],
+  ['signature','Перед предложением обновления плеер проверяет подпись проекта и контрольную сумму выпуска.'],
+  ['preview','Перед установкой можно прочитать об изменениях и отложить обновление.'],
   ['files','Установщик сверяет модель распознавания на Mac и Windows. На Windows он также проверяет конвертер аудио.'],
   ['media','Во время обработки конвертеру запрещено открывать интернет-ссылки.'],
   ['player','Улучшили работу плеера с записями и субтитрами.'],
@@ -360,8 +361,10 @@ el('check').onclick=async()=>{
     const compare=(a,b)=>{const x=a.split('.'),y=b.split('.');return x[0]-y[0]||x[1]-y[1]||x[2]-y[2];};
     const latest=versions.sort((a,b)=>compare(a.version,b.version)).pop();
     if(!latest || compare(latest.version,playerVersion)<0) throw Error();
+    let verified;
+    try{ verified=await authenticate(latest.release); }catch{button.textContent='Выпуск не подтверждён. Повторить';return;}
     if(compare(latest.version,playerVersion)>0){
-      pendingUpdate=latest;button.textContent='Обновить до T'+latest.version;
+      pendingUpdate=verified;button.textContent='Обновить до T'+latest.version;
       if(!el('news').open) showNews(pendingUpdate);
     } else button.textContent='У вас последняя версия';
   }catch{button.textContent='Повторить проверку';}
