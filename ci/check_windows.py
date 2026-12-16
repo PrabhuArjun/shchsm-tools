@@ -77,27 +77,26 @@ try:
 finally:
  engine.unlink(missing_ok=True); saved.rename(engine)
 checks+=['engine failure returns nonzero; existing results preserved']
-# Wrong expected hash must fail before engine extraction or model download.
-original=(win/'Install.ps1').read_bytes()
-patched=original.decode('utf-8-sig').replace('b1514ebc099765e39fa37eb780b92a140a94c86bb0b3b3d98226b38825979732','0'*64)
-assert '0'*64 in patched
-negative=out/'negative-install';(negative/'bin').mkdir(parents=True)
-for name in ('ffmpeg.exe','ffprobe.exe'):shutil.copy2(root/'bin'/name,negative/'bin'/name)
+# Mutating the downloaded package must fail its signature or file check before touching user files.
+for target,tag,reason in [(win/'Install.ps1','bad-installer','PACKAGE_FILE_MISMATCH'),(win.parent/'Player.html','bad-player','PACKAGE_FILE_MISMATCH'),(win.parent/'FILES.sig','bad-signature','PACKAGE_SIGNATURE_INVALID')]:
+ original=target.read_bytes()
+ negative=out/tag
+ try:
+  target.write_bytes(original+b' ')
+  if tag=='bad-signature': target.write_bytes(bytes([original[0]^1])+original[1:])
+  rejected=run(win/'1-Install.bat',extra={'SHCHSM_TEST_ROOT':str(negative)},tag=tag,ok=False)
+  assert reason.encode() in rejected.stdout and not negative.exists(),(tag,rejected.returncode)
+ finally: target.write_bytes(original)
+ checks.append(tag+' rejected before installation')
+converter=root/'bin/ffmpeg.exe'
+backup=converter.with_suffix('.test-save')
+converter.rename(backup)
 try:
- (win/'Install.ps1').write_text(patched,encoding='utf-8-sig')
- assert b'ENGINE_SHA256_MISMATCH' in run(win/'1-Install.bat',extra={'SHCHSM_TEST_ROOT':str(negative)},tag='bad-engine-hash',ok=False).stdout
-finally: (win/'Install.ps1').write_bytes(original)
-assert not (negative/'bin/whisper-cli.exe').exists()
-checks+=['wrong engine checksum fails before installation']
-badff=out/'badff'
-patched=original.decode('utf-8-sig').replace('b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd','0'*64)
-assert '0'*64 in patched
-try:
- (win/'Install.ps1').write_text(patched,encoding='utf-8-sig')
- assert b'FFMPEG_SHA256_MISMATCH' in run(win/'1-Install.bat',extra={'SHCHSM_TEST_ROOT':str(badff)},tag='bad-ffmpeg',ok=False).stdout
-finally: (win/'Install.ps1').write_bytes(original)
-assert not list((badff/'bin').iterdir())
-checks.append('wrong converter checksum stops before extraction')
+ converter.write_bytes(b'benign test data')
+ assert b'TOOL_SHA256_MISMATCH' in run(base/'ТРАНСКРИБИРОВАТЬ.bat',[special],tag='changed-converter',ok=False).stdout
+finally:
+ converter.unlink(missing_ok=True);backup.rename(converter)
+checks.append('unverified converter rejected')
 extra=root/'bin/unexpected-test.dll'
 assert not extra.exists()
 try:

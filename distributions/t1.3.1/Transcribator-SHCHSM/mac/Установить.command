@@ -2,6 +2,32 @@
 # Транскрибатор ШЧСМ — установка для macOS (двойной клик, один раз)
 cd "$(dirname "$0")" || exit 1
 clear
+umask 077
+verify_bundle() {
+  (
+    cd "$1" || exit 1
+    /usr/bin/openssl dgst -sha256 -verify <(cat <<'PUBLICKEY'
+-----BEGIN PUBLIC KEY-----
+MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAp6aR822I5qbSTXTKQTOW
+WlAfl+tJJJUHrSpkAGwFZZ8Ys5NYh4vcST5tSw4FhzvFLZ/Bij1x0/N+jjUTXXZs
+am7L61c/zm2ucThviqwvA4v7zCJrr3OhsbO3fB0u0TT44j7RTDBVstsaBrC4CppL
+VYspzkECw/XSf0xlQwSUqIItbwtvZwwIjWsoUZVGnHS6d6/gTWJyCgNd1j0Qtdvc
+KFXTbKoBIWGPphD/WriceiHfVAXKUodU6Qp6nZt65Y3ytZxcF0piy+MaXKuht/XY
+R60ETxEtqPX4LWjU6aN5YYLYkovUa/0JbDrHspgdGOylYJYhdFXvhlYNaALGvwc6
+UrxkoAwHlSOwnEJKsJDHY8DhyNG9wzUBcxyEXqyVc1tq4Nxb/+qoSIonditpOKgV
+tTXNiC8cHZAKzZjfThysoKb7ZHe7pOmgk8KR/LMeXlo2ty0KHNYcX9wQLPiedo8D
+pinfs9QO5xqoxdvVO6gIFGpI97u7LOtw0Sxq0aybKOGhAgMBAAE=
+-----END PUBLIC KEY-----
+PUBLICKEY
+    ) -signature FILES.sig FILES.sha256 >/dev/null || exit 1
+    /usr/bin/shasum -a 256 -c FILES.sha256 >/dev/null || exit 1
+    while IFS= read -r record; do
+      name="${record:66}"
+      [ -f "$name" ] && [ ! -L "$name" ] || exit 1
+    done < FILES.sha256
+  )
+}
+if ! verify_bundle ..; then echo "Подпись или файлы не совпали. Установка остановлена."; exit 1; fi
 echo "══════════════════════════════════════════════"
 echo "   🎙  Транскрибатор ШЧСМ — установка (macOS)"
 echo "══════════════════════════════════════════════"
@@ -40,7 +66,7 @@ display dialog "Что нового в T1.3.1
 
 Обновятся плеер и кнопка запуска. При первой установке понадобится около 2 ГБ для программ и модели. Записи, тексты и ваш словарь сохранятся.
 
-Установщик пока без цифровой подписи. Если сомневаетесь в источнике, выберите «Позже»." with title "Транскрибатор ШЧСМ" buttons {"Позже", "Установить"} default button 1 cancel button 1
+Файлы проверены по подписи проекта. Система не подтверждала издателя. Если сомневаетесь в источнике, выберите «Позже»." with title "Транскрибатор ШЧСМ" buttons {"Позже", "Установить"} default button 1 cancel button 1
 APPLESCRIPT
 }
 if ! confirm_install; then echo "Установка отменена. Файлы не изменены."; exit 2; fi

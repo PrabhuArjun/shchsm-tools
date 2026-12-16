@@ -9,7 +9,7 @@ import sys
 REPO = Path(__file__).resolve().parents[1]
 ROOT = Path('distributions/t1.3.1/Transcribator-SHCHSM')
 FILES = [
-    'VERSION', 'glossary.txt', 'Player.html', 'README.txt',
+    'FILES.sha256', 'FILES.sig', 'VERSION', 'glossary.txt', 'Player.html', 'README.txt',
     'mac/Установить.command', 'mac/Транскрибировать.command',
     'windows/1-Install.bat', 'windows/2-Transcribe.bat',
     'windows/Install.ps1', 'windows/Transcribe.ps1',

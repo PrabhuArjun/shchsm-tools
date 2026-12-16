@@ -2,7 +2,7 @@
 <html lang="ru">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-r9R3AkOZJIaGxhzjg4be5Vo5tgiejtQ2dfkm5RzlXsE='; media-src blob:; connect-src https://api.github.com/repos/PrabhuArjun/shchsm-tools/releases; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-VOitq1cGAzR2tI5VbUloYvnlVinbt8E7mQOzfMTHFDE='; media-src blob:; connect-src https://api.github.com/repos/PrabhuArjun/shchsm-tools/releases; base-uri 'none'; form-action 'none'">
 <title>Транскрибатор ШЧСМ · Слушать по тексту</title>
 <style>
 *{box-sizing:border-box}
@@ -292,24 +292,39 @@ const changeText=new Map([
   ['listen','Нажмите на время, чтобы послушать один отрывок. Во время воспроизведения текст подсвечивается.'],
   ['bookmarks','Отмечайте цитаты звёздочкой и сохраняйте их с таймкодами.'],
   ['subtitles','Откройте старые субтитры .srt вместе с записью без повторной расшифровки.'],
-  ['preview','Перед установкой можно прочитать об изменениях и отложить обновление.'],
+  ['signature','Перед предложением обновления плеер проверяет подпись проекта и контрольную сумму выпуска.'],\n  ['preview','Перед установкой можно прочитать об изменениях и отложить обновление.'],
   ['files','Установщик сверяет модель распознавания на Mac и Windows. На Windows он также проверяет конвертер аудио.'],
   ['media','Во время обработки конвертеру запрещено открывать интернет-ссылки.'],
   ['player','Улучшили работу плеера с записями и субтитрами.'],
   ['stability','Исправили ошибки при обработке записей.'],
   ['glossary','Обновили словарь имён и терминов ШЧСМ.']
 ]);
-// The feed selects predefined local copy. No remote Markdown, URLs or instructions in the dialog.
-function changeIDs(release){
-  const body=release.body;
-  if(typeof body!=='string' || body.length>32000) return [];
-  const match=/^<!-- shchsm-changes: ([a-z]+(?:,[a-z]+){0,7}) -->\r?$/m.exec(body);
-  return match?[...new Set(match[1].split(','))].filter(id=>changeText.has(id)):[];
+// Only signed metadata bound to this project, both archive digests and a bounded lifetime.
+const projectKey='MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAp6aR822I5qbSTXTKQTOWWlAfl+tJJJUHrSpkAGwFZZ8Ys5NYh4vcST5tSw4FhzvFLZ/Bij1x0/N+jjUTXXZsam7L61c/zm2ucThviqwvA4v7zCJrr3OhsbO3fB0u0TT44j7RTDBVstsaBrC4CppLVYspzkECw/XSf0xlQwSUqIItbwtvZwwIjWsoUZVGnHS6d6/gTWJyCgNd1j0QtdvcKFXTbKoBIWGPphD/WriceiHfVAXKUodU6Qp6nZt65Y3ytZxcF0piy+MaXKuht/XYR60ETxEtqPX4LWjU6aN5YYLYkovUa/0JbDrHspgdGOylYJYhdFXvhlYNaALGvwc6UrxkoAwHlSOwnEJKsJDHY8DhyNG9wzUBcxyEXqyVc1tq4Nxb/+qoSIonditpOKgVtTXNiC8cHZAKzZjfThysoKb7ZHe7pOmgk8KR/LMeXlo2ty0KHNYcX9wQLPiedo8Dpinfs9QO5xqoxdvVO6gIFGpI97u7LOtw0Sxq0aybKOGhAgMBAAE=';
+const from64=x=>Uint8Array.from(atob(x),c=>c.charCodeAt(0));
+async function authenticate(release) {
+  if(!crypto.subtle || !release.immutable || typeof release.body!=='string' || release.body.length>64000) throw Error();
+  const match=/^<!-- shchsm-v1 ([A-Za-z0-9+/=]{32,3000}) ([A-Za-z0-9+/=]{512}) -->\r?$/m.exec(release.body);
+  if(!match) throw Error();
+  const opts={name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'};
+  const key=await crypto.subtle.importKey('spki',from64(projectKey),opts,false,['verify']);
+  const bytes=from64(match[1]);
+  if(!await crypto.subtle.verify(opts,key,from64(match[2]),bytes)) throw Error();
+  const info=JSON.parse(new TextDecoder().decode(bytes)), now=Date.now()/1000;
+  if(info.project!=='PrabhuArjun/shchsm-tools/v1' || info.tag!==release.tag_name ||
+     !Number.isSafeInteger(info.issued) || !Number.isSafeInteger(info.expires) ||
+     info.issued>now+300 || info.expires<=now || info.expires<=info.issued || info.expires-info.issued>366*86400) throw Error();
+  for(const tool of ['transcribator','dictation']) {
+    const files=release.assets.filter(a=>a.name===tool+'-shchsm.zip');
+    if(files.length!==1 || !/^[a-f0-9]{64}$/.test(info[tool]) || files[0].digest!=='sha256:'+info[tool] ||
+       files[0].state!=='uploaded' || !(files[0].size>0)) throw Error();
+  }
+  return {version:info.tag.slice(1),ids:info.notes.filter(id=>changeText.has(id)),sha:info.transcribator};
 }
 let pendingUpdate=null;
 function showNews(update){
   const dialog=el('news'), link=el('link');
-  const ids=update?update.ids:['preview','files','media','search','bookmarks','subtitles'];
+  const ids=update?update.ids:['signature','preview','files','media','search','bookmarks','subtitles'];
   el('newsTitle').textContent=update?'Что нового в T'+update.version:'Что нового в T'+playerVersion;
   el('versionInfo').textContent=update?'Версия плеера T'+playerVersion+'   →   T'+update.version:'Возможности этой версии для Mac и Windows';
   const lines=ids.length?ids.map(id=>changeText.get(id)):['Описание изменений доступно на странице выпуска. Ознакомьтесь с ним перед скачиванием.'];
@@ -317,7 +332,7 @@ function showNews(update){
     const li=document.createElement('li');li.textContent=text;return li;
   }));
   el('privacy').textContent=update
-    ?'Откроется страница проекта на GitHub. Скачивание и установка потребуют отдельных действий. Плеер не проверяет подпись архива.'
+    ?'Подпись описания обновления проверена. Откроется страница проекта на GitHub. Установка начнётся только после отдельного подтверждения.'
     :'Плеер не отправляет запись или текст. Если Рабочий стол синхронизируется с облаком, проверьте настройки этой папки.';
   el('later').textContent=update?'Позже':'Закрыть';
   link.hidden=!update;
@@ -327,21 +342,21 @@ function showNews(update){
   dialog.scrollTop=0;
 }
 el('later').onclick=()=>el('news').close();
-el('about').onclick=()=>showNews(pendingUpdate);
+el('about').onclick=()=>showNews(null);
 el('check').onclick=async()=>{
-  if(pendingUpdate){showNews(pendingUpdate);return;}
+  pendingUpdate=null;
   const button=el('check');
   button.disabled=true;button.textContent='Проверяю…';
   const abort=new AbortController(), timer=setTimeout(()=>abort.abort(),10000);
   try {
     const res=await fetch('https://api.github.com/repos/PrabhuArjun/shchsm-tools/releases?per_page=100',
       {signal:abort.signal,credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',cache:'no-store'});
-    if(!res.ok) throw Error();
+    if(!res.ok || Number(res.headers.get('content-length'))>4000000) throw Error();
     const versions=(await res.json()).filter(r=>r?.draft===false && r.prerelease===false
       && typeof r.tag_name==='string' && /^t(?:0|[1-9]\d{0,5})(?:\.(?:0|[1-9]\d{0,5})){2}$/.test(r.tag_name)
       && Array.isArray(r.assets) && r.assets.some(a=>a?.name==='transcribator-shchsm.zip'
         && a.state==='uploaded' && Number.isSafeInteger(a.size) && a.size>0))
-      .map(r=>({version:r.tag_name.slice(1),ids:changeIDs(r)}));
+      .map(r=>({version:r.tag_name.slice(1),release:r}));
     const compare=(a,b)=>{const x=a.split('.'),y=b.split('.');return x[0]-y[0]||x[1]-y[1]||x[2]-y[2];};
     const latest=versions.sort((a,b)=>compare(a.version,b.version)).pop();
     if(!latest || compare(latest.version,playerVersion)<0) throw Error();

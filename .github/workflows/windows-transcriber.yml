@@ -1,7 +1,7 @@
 name: Windows transcriber acceptance
 on:
   push:
-    branches: [codex/transcribator-t1.3.0]
+    branches: [codex/shchsm-security-20261217]
   workflow_dispatch:
 permissions:
   contents: read
@@ -10,15 +10,18 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
       - name: Install exact ZIP and transcribe Russian test audio
         shell: pwsh
         run: python ci/check_windows.py
       - name: Save exact tested ZIP and evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: windows-transcriber-acceptance
+          retention-days: 1
           path: |
             windows-evidence/transcribator-shchsm.zip
             windows-evidence/SHA256SUMS

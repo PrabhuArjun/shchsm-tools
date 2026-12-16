@@ -13,6 +13,27 @@ $EngineUrl = 'https://github.com/ggml-org/whisper.cpp/releases/download/v1.8.2/w
 $EngineSha256 = 'b1514ebc099765e39fa37eb780b92a140a94c86bb0b3b3d98226b38825979732'
 $ModelUrl = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin'
 $ModelSize = 1624555275
+
+function Assert-Package {
+  $base = Split-Path -Parent $PackageRoot
+  $manifest = [IO.File]::ReadAllBytes((Join-Path $base 'FILES.sha256'))
+  $signature = [IO.File]::ReadAllBytes((Join-Path $base 'FILES.sig'))
+  $rsa = [Security.Cryptography.RSA]::Create()
+  try {
+    $rsa.FromXmlString('<RSAKeyValue><Modulus>p6aR822I5qbSTXTKQTOWWlAfl+tJJJUHrSpkAGwFZZ8Ys5NYh4vcST5tSw4FhzvFLZ/Bij1x0/N+jjUTXXZsam7L61c/zm2ucThviqwvA4v7zCJrr3OhsbO3fB0u0TT44j7RTDBVstsaBrC4CppLVYspzkECw/XSf0xlQwSUqIItbwtvZwwIjWsoUZVGnHS6d6/gTWJyCgNd1j0QtdvcKFXTbKoBIWGPphD/WriceiHfVAXKUodU6Qp6nZt65Y3ytZxcF0piy+MaXKuht/XYR60ETxEtqPX4LWjU6aN5YYLYkovUa/0JbDrHspgdGOylYJYhdFXvhlYNaALGvwc6UrxkoAwHlSOwnEJKsJDHY8DhyNG9wzUBcxyEXqyVc1tq4Nxb/+qoSIonditpOKgVtTXNiC8cHZAKzZjfThysoKb7ZHe7pOmgk8KR/LMeXlo2ty0KHNYcX9wQLPiedo8Dpinfs9QO5xqoxdvVO6gIFGpI97u7LOtw0Sxq0aybKOGh</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>')
+    if (-not $rsa.VerifyData($manifest, $signature, [Security.Cryptography.HashAlgorithmName]::SHA256, [Security.Cryptography.RSASignaturePadding]::Pkcs1)) { throw 'PACKAGE_SIGNATURE_INVALID' }
+  } finally { $rsa.Dispose() }
+  foreach ($line in ([Text.Encoding]::UTF8.GetString($manifest) -split "`n")) {
+    if ($line.Length -eq 0) { continue }
+    if ($line -cnotmatch '^([0-9a-f]{64})  (.+)$') { throw 'PACKAGE_MANIFEST_INVALID' }
+    $expected = $Matches[1]; $relative = $Matches[2]
+    $p = Join-Path $base $relative
+    if ((Get-Item -LiteralPath $p -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'PACKAGE_LINK' }
+    if ((Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash -ne $expected) { throw 'PACKAGE_FILE_MISMATCH' }
+  }
+}
+try { Assert-Package } catch { Write-Host ('Проверка пакета не пройдена. ' + $_.Exception.Message); exit 1 }
+
 . (Join-Path $PackageRoot 'Integrity.ps1')
 . (Join-Path $PackageRoot 'Ensure-Runtime.ps1')
 
@@ -23,7 +44,7 @@ function Confirm-Install {
   $dialog.Title = 'Транскрибатор ШЧСМ'
   $dialog.WindowStartupLocation = 'CenterScreen'
   $dialog.SizeToContent = 'WidthAndHeight'
-  $dialog.ResizeMode = 'NoResize'
+  $dialog.ResizeMode = 'CanResize'
   $panel = New-Object System.Windows.Controls.StackPanel
   $panel.Width = 460
   $panel.Margin = '24'
@@ -43,7 +64,7 @@ function Confirm-Install {
 
 Установятся плеер и команда запуска. При необходимости загрузятся программы, библиотеки Microsoft и модель (около 2 ГБ). Ваш словарь, тексты и записи сохранятся.
 
-Установщик пока без цифровой подписи. Если сомневаетесь в источнике, выберите «Позже».
+Файлы проверены по подписи проекта. Система не подтверждала издателя. Если сомневаетесь в источнике, выберите «Позже».
 '@
   [void]$panel.Children.Add($body)
   $buttons = New-Object System.Windows.Controls.StackPanel
